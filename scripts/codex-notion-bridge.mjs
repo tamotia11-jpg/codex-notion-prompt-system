@@ -20,7 +20,9 @@ const DEFAULT_CONFIG = {
   codex: {
     command: "codex",
     model: "",
+    autoReview: false,
     outlineSandbox: "",
+    reviewSandbox: "",
     sandbox: "workspace-write",
     approvalPolicy: "never"
   }
@@ -194,6 +196,26 @@ async function processChatPage(page) {
     });
     await writeText(finalFile, finalMessage);
 
+    let reviewMessage = "";
+    if (codexAutoReviewEnabled()) {
+      if (await hasReviewableChanges(logFile)) {
+        const reviewFile = path.join(runDir, "review.md");
+        const runReviewFile = path.join(runDir, "runs", `${runStamp}-review.md`);
+        const reviewPrompt = buildAutoReviewPrompt({ title, pageMarkdown });
+        try {
+          reviewMessage = await runCodexReview(reviewPrompt, runReviewFile, logFile, {
+            sandbox: reviewSandboxForRun()
+          });
+          await writeText(reviewFile, reviewMessage);
+        } catch (error) {
+          reviewMessage = `Auto review failed: ${error?.message || String(error)}`;
+          await appendLog(logFile, `WARNING ${reviewMessage}`);
+        }
+      } else {
+        await appendLog(logFile, "Auto review skipped: no reviewable git changes.");
+      }
+    }
+
     const summary = summarizeFinal(finalMessage);
     const filesForNotion = hasObsidianOutput
       ? toDisplayPath(outputDir)
@@ -203,7 +225,10 @@ async function processChatPage(page) {
       files: filesForNotion,
       status: "done"
     });
-    const visibleResult = `${notionOutput}\n\nCodex message:\n${limitText(finalMessage, config.notionResultMaxChars)}`;
+    const visibleMessage = reviewMessage
+      ? `${finalMessage}\n\nCodex auto review:\n${reviewMessage}`
+      : finalMessage;
+    const visibleResult = `${notionOutput}\n\nCodex message:\n${limitText(visibleMessage, config.notionResultMaxChars)}`;
 
     await appendSection(pageId, `Codex Result - ${humanStamp(new Date())}`, visibleResult);
     await updatePageProperties(pageId, {
@@ -288,6 +313,20 @@ function buildExecutionPrompt({ title, pageMarkdown, outputDir, mode, metadata, 
   ].join("\n");
 }
 
+function buildAutoReviewPrompt({ title, pageMarkdown }) {
+  return [
+    "This is an automatic review pass for a Codex run triggered from Notion.",
+    "Review the uncommitted changes in the current repository.",
+    "Prioritize bugs, regressions, security issues, data loss, and missing tests.",
+    "If there are no findings, say that clearly and keep the response concise.",
+    "",
+    `Original Notion chat title: ${title}`,
+    "",
+    "Original Notion prompt:",
+    pageMarkdown
+  ].join("\n");
+}
+
 async function runCodex(prompt, outputLastMessageFile, logFile, options = {}) {
   const codex = config.codex || {};
   const command = codex.command || "codex";
@@ -301,12 +340,7 @@ async function runCodex(prompt, outputLastMessageFile, logFile, options = {}) {
     runArgs.push("--add-dir", config.vaultRoot);
   }
 
-  const sandbox = options.sandbox || codex.sandbox || "workspace-write";
-  if (sandbox === "danger-full-access") {
-    runArgs.push("--dangerously-bypass-approvals-and-sandbox");
-  } else {
-    runArgs.push("--sandbox", sandbox);
-  }
+  pushSandboxArgs(runArgs, options.sandbox || codex.sandbox || "workspace-write");
   runArgs.push("--output-last-message", outputLastMessageFile);
 
   if (codex.model) {
@@ -328,6 +362,46 @@ async function runCodex(prompt, outputLastMessageFile, logFile, options = {}) {
     return (await fs.readFile(outputLastMessageFile, "utf8")).trim();
   } catch {
     return stdout.trim();
+  }
+}
+
+async function runCodexReview(prompt, outputLastMessageFile, logFile, options = {}) {
+  const codex = config.codex || {};
+  const command = codex.command || "codex";
+  const runArgs = ["exec", "review", "--uncommitted"];
+
+  pushSandboxArgs(runArgs, options.sandbox || codex.sandbox || "workspace-write");
+  runArgs.push("--output-last-message", outputLastMessageFile);
+
+  if (codex.model) {
+    runArgs.push("--model", codex.model);
+  }
+
+  runArgs.push("-");
+  await appendLog(logFile, `codex ${runArgs.join(" ")}`);
+
+  const { stdout, stderr, code } = await spawnWithInput(command, runArgs, prompt, config.workspaceRoot);
+  await appendLog(logFile, stdout);
+  await appendLog(logFile, stderr);
+
+  if (code !== 0) {
+    throw new Error(`codex review exited with code ${code}: ${limitText(stderr || stdout, 2000)}`);
+  }
+
+  try {
+    return (await fs.readFile(outputLastMessageFile, "utf8")).trim();
+  } catch {
+    return stdout.trim();
+  }
+}
+
+function pushSandboxArgs(runArgs, sandbox) {
+  if (sandbox === "danger-full-access") {
+    runArgs.push("--dangerously-bypass-approvals-and-sandbox");
+  } else if (sandbox === "full-auto") {
+    runArgs.push("--full-auto");
+  } else {
+    runArgs.push("--sandbox", sandbox);
   }
 }
 
@@ -369,6 +443,20 @@ function spawnCapture(command, runArgs, cwd) {
     child.on("error", reject);
     child.on("close", (code) => resolve({ stdout, stderr, code }));
   });
+}
+
+async function hasReviewableChanges(logFile) {
+  try {
+    const result = await spawnCapture("git", ["-C", config.workspaceRoot, "status", "--porcelain"], config.workspaceRoot);
+    if (result.code !== 0) {
+      await appendLog(logFile, `Auto review skipped: git status failed: ${(result.stderr || result.stdout).trim()}`);
+      return false;
+    }
+    return Boolean(result.stdout.trim());
+  } catch (error) {
+    await appendLog(logFile, `Auto review skipped: git was not available: ${error?.message || String(error)}`);
+    return false;
+  }
 }
 
 async function queryPendingPages() {
@@ -724,6 +812,17 @@ function outlineSandboxForRun() {
   if (codex.outlineSandbox) return codex.outlineSandbox;
   if (codex.sandbox === "danger-full-access") return "danger-full-access";
   return "workspace-write";
+}
+
+function reviewSandboxForRun() {
+  const codex = config.codex || {};
+  if (codex.reviewSandbox) return codex.reviewSandbox;
+  return codex.sandbox || "workspace-write";
+}
+
+function codexAutoReviewEnabled() {
+  const value = config.codex?.autoReview;
+  return value === true || ["1", "true", "yes", "on"].includes(String(value || "").trim().toLowerCase());
 }
 
 function spawnOptions(command, cwd, stdio) {

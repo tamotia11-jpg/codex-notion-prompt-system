@@ -31,6 +31,7 @@ Use this skill for the bridge in this repository. The project turns a Notion dat
 - Set `workspaceRoot` to the local checkout of this repository.
 - Prefer `codex.command: "codex"` when Codex CLI is on PATH; use an absolute path only in the user's ignored `config.json`.
 - If spawned Codex runs fail before PowerShell starts with a Windows sandbox setup error, set the ignored local `config.json` `codex.sandbox` value to `danger-full-access`; the outline run inherits that setting.
+- Set `codex.autoReview: true` when Notion-triggered code changes should be followed by `codex exec review --uncommitted`; use `codex.reviewSandbox` only when review runs need a different sandbox mode.
 - Set `CODEX_NOTION_TUNNEL_SUBDOMAIN` before launching the tunnel when a stable LocalTunnel subdomain is desired.
 
 ## Notion Database Contract

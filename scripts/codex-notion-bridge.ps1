@@ -44,6 +44,14 @@ function Get-ConfigValue {
   return $Default
 }
 
+function Get-ConfigBool {
+  param($Object, [string]$Name, [bool]$Default = $false)
+  $value = Get-ConfigValue $Object $Name $null
+  if ($null -eq $value) { return $Default }
+  if ($value -is [bool]) { return $value }
+  return @("1", "true", "yes", "on") -contains ([string]$value).Trim().ToLowerInvariant()
+}
+
 function Get-ScratchRoot {
   $configured = Get-ConfigValue $BridgeConfig "scratchRoot" ""
   if ($configured) { return $configured }
@@ -105,6 +113,16 @@ function Get-CodexOutlineSandbox {
   return "workspace-write"
 }
 
+function Get-CodexReviewSandbox {
+  $configured = Get-ConfigValue $BridgeConfig.codex "reviewSandbox" ""
+  if ($configured) { return $configured }
+  return (Get-CodexSandbox)
+}
+
+function Get-CodexAutoReview {
+  return (Get-ConfigBool $BridgeConfig.codex "autoReview" $false)
+}
+
 function Invoke-CodexVersion {
   param([string]$Command)
 
@@ -148,6 +166,11 @@ function Invoke-Doctor {
   }
   Add-Check $true "Codex final sandbox" (Get-CodexSandbox)
   Add-Check $true "Codex outline sandbox" (Get-CodexOutlineSandbox)
+  Add-Check $true "Codex auto review" $(if (Get-CodexAutoReview) { "enabled" } else { "disabled" })
+  if (Get-CodexAutoReview) {
+    Add-Check $true "Codex review sandbox" (Get-CodexReviewSandbox)
+    Add-Check (Test-CommandAvailable "git") "Git" "required for auto review"
+  }
 
   Add-Check (Test-Directory $BridgeConfig.workspaceRoot) "workspaceRoot" $BridgeConfig.workspaceRoot
   Add-Check (Test-Directory $BridgeConfig.vaultRoot) "vaultRoot" $BridgeConfig.vaultRoot
@@ -646,6 +669,33 @@ $Markdown
 "@
 }
 
+function New-AutoReviewPrompt {
+  param([string]$Title, [string]$Markdown)
+  return @"
+This is an automatic review pass for a Codex run triggered from Notion.
+Review the uncommitted changes in the current repository.
+Prioritize bugs, regressions, security issues, data loss, and missing tests.
+If there are no findings, say that clearly and keep the response concise.
+
+Original Notion chat title: $Title
+
+Original Notion prompt:
+$Markdown
+"@
+}
+
+function Add-CodexSandboxArgs {
+  param([array]$Args, [string]$Sandbox)
+
+  if ($Sandbox -eq "danger-full-access") {
+    return @($Args + "--dangerously-bypass-approvals-and-sandbox")
+  }
+  if ($Sandbox -eq "full-auto") {
+    return @($Args + "--full-auto")
+  }
+  return @($Args + @("--sandbox", $Sandbox))
+}
+
 function Invoke-Codex {
   param(
     [string]$Prompt,
@@ -668,11 +718,7 @@ function Invoke-Codex {
     $codexArgs += @("--add-dir", $BridgeConfig.vaultRoot)
   }
   $sandboxMode = Get-CodexSandbox -Requested $Sandbox
-  if ($sandboxMode -eq "danger-full-access") {
-    $codexArgs += "--dangerously-bypass-approvals-and-sandbox"
-  } else {
-    $codexArgs += @("--sandbox", $sandboxMode)
-  }
+  $codexArgs = Add-CodexSandboxArgs -Args $codexArgs -Sandbox $sandboxMode
   $codexArgs += @("--output-last-message", $OutputLastMessageFile)
 
   $model = Get-ConfigValue $BridgeConfig.codex "model" ""
@@ -701,6 +747,84 @@ function Invoke-Codex {
 
   if ($exit -ne 0) {
     throw "codex exited with code ${exit}: $(Limit-Text (($output | Out-String).Trim()) 2000)"
+  }
+
+  if (Test-Path -LiteralPath $OutputLastMessageFile) {
+    return (Get-Content -LiteralPath $OutputLastMessageFile -Raw).Trim()
+  }
+
+  return (($output | Out-String).Trim())
+}
+
+function Test-WorkspaceHasReviewableChanges {
+  param([string]$LogFile)
+
+  if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+    Add-Log -Path $LogFile -Text "Auto review skipped: git was not found."
+    return $false
+  }
+
+  $previousErrorActionPreference = $ErrorActionPreference
+  try {
+    $ErrorActionPreference = "Continue"
+    $status = & git -C $BridgeConfig.workspaceRoot status --porcelain 2>&1
+    $exit = $LASTEXITCODE
+  } finally {
+    $ErrorActionPreference = $previousErrorActionPreference
+  }
+
+  if ($exit -ne 0) {
+    Add-Log -Path $LogFile -Text "Auto review skipped: git status failed: $(($status | Out-String).Trim())"
+    return $false
+  }
+
+  return [bool]((($status | Out-String).Trim()))
+}
+
+function Invoke-CodexReview {
+  param(
+    [string]$Prompt,
+    [string]$OutputLastMessageFile,
+    [string]$LogFile,
+    [string]$Sandbox = ""
+  )
+
+  $codexCommand = Get-ConfigValue $BridgeConfig.codex "command" "codex"
+  if (-not (Get-Command $codexCommand -ErrorAction SilentlyContinue)) {
+    throw "Configured Codex command was not found: $codexCommand"
+  }
+
+  $codexArgs = @("exec", "review", "--uncommitted")
+  $sandboxMode = Get-CodexSandbox -Requested $Sandbox
+  $codexArgs = Add-CodexSandboxArgs -Args $codexArgs -Sandbox $sandboxMode
+  $codexArgs += @("--output-last-message", $OutputLastMessageFile)
+
+  $model = Get-ConfigValue $BridgeConfig.codex "model" ""
+  if ($model) {
+    $codexArgs += @("--model", $model)
+  }
+  $codexArgs += "-"
+
+  Add-Log -Path $LogFile -Text "codex $($codexArgs -join ' ')"
+  $tempPrompt = Join-Path (Split-Path -Parent $OutputLastMessageFile) "review-input.tmp.md"
+  Set-Content -LiteralPath $tempPrompt -Value $Prompt -Encoding UTF8
+
+  Push-Location $BridgeConfig.workspaceRoot
+  $previousErrorActionPreference = $ErrorActionPreference
+  try {
+    $ErrorActionPreference = "Continue"
+    $output = Get-Content -LiteralPath $tempPrompt -Raw | & $codexCommand @codexArgs 2>&1
+    $exit = $LASTEXITCODE
+  } finally {
+    $ErrorActionPreference = $previousErrorActionPreference
+    Pop-Location
+  }
+
+  Add-Log -Path $LogFile -Text (($output | Out-String).TrimEnd())
+  Remove-Item -LiteralPath $tempPrompt -Force -ErrorAction SilentlyContinue
+
+  if ($exit -ne 0) {
+    throw "codex review exited with code ${exit}: $(Limit-Text (($output | Out-String).Trim()) 2000)"
   }
 
   if (Test-Path -LiteralPath $OutputLastMessageFile) {
@@ -765,10 +889,29 @@ function Invoke-ChatPage {
     $finalMessage = Invoke-Codex -Prompt $executionPrompt -OutputLastMessageFile $runFinalFile -LogFile $logFile -Sandbox (Get-ConfigValue $BridgeConfig.codex "sandbox" "workspace-write") -AllowVaultWrite $hasObsidianOutput
     Write-TextFile -Path $finalFile -Text $finalMessage
 
+    $reviewMessage = ""
+    if (Get-CodexAutoReview) {
+      if (Test-WorkspaceHasReviewableChanges -LogFile $logFile) {
+        $reviewFile = Join-Path $runDir "review.md"
+        $runReviewFile = Join-Path $runsDir "$stamp-review.md"
+        $reviewPrompt = New-AutoReviewPrompt -Title $title -Markdown $markdown
+        try {
+          $reviewMessage = Invoke-CodexReview -Prompt $reviewPrompt -OutputLastMessageFile $runReviewFile -LogFile $logFile -Sandbox (Get-CodexReviewSandbox)
+          Write-TextFile -Path $reviewFile -Text $reviewMessage
+        } catch {
+          $reviewMessage = "Auto review failed: $($_.Exception.Message)"
+          Add-Log -Path $logFile -Text "WARNING $reviewMessage"
+        }
+      } else {
+        Add-Log -Path $logFile -Text "Auto review skipped: no reviewable git changes."
+      }
+    }
+
     $summary = Get-Summary -Text $finalMessage
     $filesForNotion = if ($hasObsidianOutput) { $outputDir } else { "No Obsidian output. Chat-only result is in this Notion page." }
     $notionOutput = New-StrictNotionOutput -Summary $summary -Files $filesForNotion -Status "done"
-    $visibleResult = "$notionOutput`n`nCodex message:`n$(Limit-Text $finalMessage ([int](Get-ConfigValue $BridgeConfig 'notionResultMaxChars' 6000)))"
+    $visibleMessage = if ($reviewMessage) { "$finalMessage`n`nCodex auto review:`n$reviewMessage" } else { $finalMessage }
+    $visibleResult = "$notionOutput`n`nCodex message:`n$(Limit-Text $visibleMessage ([int](Get-ConfigValue $BridgeConfig 'notionResultMaxChars' 6000)))"
 
     Add-NotionSection -PageId $pageId -Title "Codex Result - $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm:ss')) UTC" -Body $visibleResult
     Update-PageProperties -PageId $pageId -Properties @{

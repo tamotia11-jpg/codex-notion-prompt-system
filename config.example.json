@@ -17,7 +17,9 @@
   "codex": {
     "command": "codex",
     "model": "",
+    "autoReview": false,
     "outlineSandbox": "",
+    "reviewSandbox": "",
     "sandbox": "workspace-write",
     "approvalPolicy": "never"
   }
