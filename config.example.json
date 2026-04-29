@@ -1,0 +1,24 @@
+{
+  "notion": {
+    "parentPageId": "replace-with-your-notion-parent-page-id",
+    "databaseId": "replace-with-your-codex-chats-database-id",
+    "dataSourceId": "replace-with-your-codex-chats-data-source-id",
+    "notionVersion": "2022-06-28"
+  },
+  "vaultRoot": "C:\\Users\\you\\Documents\\Obsidian Vault",
+  "workspaceRoot": "C:\\Users\\you\\Projects\\codex-notion-prompt-system",
+  "scratchRoot": "C:\\Users\\you\\Projects\\codex-notion-prompt-system\\.state\\notion-runs",
+  "pollSeconds": 60,
+  "maxTasksPerPoll": 1,
+  "notionResultMaxChars": 6000,
+  "webhook": {
+    "port": 8787
+  },
+  "codex": {
+    "command": "codex",
+    "model": "",
+    "outlineSandbox": "",
+    "sandbox": "workspace-write",
+    "approvalPolicy": "never"
+  }
+}

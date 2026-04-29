@@ -1,0 +1,10 @@
+config.json
+.env
+.state/
+.logs/
+*.local.json
+AGENTS.md
+Sleep-With-Lights-Off.cmd
+rgb-sleep*.ps1
+Install-RGB-Sleep-Watcher.ps1
+Uninstall-RGB-Sleep-Watcher.ps1

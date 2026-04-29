@@ -1,0 +1,7 @@
+interface:
+  display_name: "Codex Notion Prompt System"
+  short_description: "Run Codex from a Notion mobile prompt queue"
+  default_prompt: "Use $codex-notion-prompt-system to set up a private Notion-to-Codex prompt bridge from this repository."
+
+policy:
+  allow_implicit_invocation: true
