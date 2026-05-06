@@ -17,7 +17,8 @@ Notion webhook -> local webhook receiver -> codex-notion.cmd -Once -> Codex CLI
 - A local webhook receiver for Notion events.
 - An optional LocalTunnel supervisor for public HTTPS webhook delivery.
 - A narrow local MCP server for Codex to inspect and update the chat database.
-- A Codex skill package (`SKILL.md` and `agents/openai.yaml`) so agents can understand and operate the repo.
+- A Codex plugin package (`.codex-plugin/plugin.json`, `.mcp.json`, and `skills/`) so agents can install, understand, and operate the repo.
+- A legacy Codex skill package (`SKILL.md` and `agents/openai.yaml`) for environments that still consume repo-root skills.
 - A privacy-first storage model: normal chats stay in Notion, while durable files are written only when explicitly routed.
 
 ## Safety Model
@@ -94,6 +95,21 @@ Create a Notion chat row, write a prompt in the row page body, set `Status` to `
 ```
 
 If that succeeds, choose either polling or webhook mode below.
+
+## Codex Plugin Package
+
+This repository can be used as a local Codex plugin. The plugin package is intentionally thin: it points Codex at the same bridge scripts, docs, skill instructions, and local MCP launcher that the normal checkout uses.
+
+Plugin files:
+
+| File | Purpose |
+| --- | --- |
+| `.codex-plugin/plugin.json` | Plugin manifest and Codex UI metadata |
+| `.mcp.json` | Registers the local `notion_prompt` MCP server launcher |
+| `skills/codex-notion-prompt-system/SKILL.md` | Plugin-scoped operating skill |
+| `SKILL.md` | Legacy repo-root skill for non-plugin installs |
+
+The plugin does not bundle secrets or local runtime state. You still need to create ignored local files such as `.env` and `config.json`, and the environment that launches Codex must provide `NOTION_TOKEN` before the MCP server or bridge can access Notion.
 
 ## Notion Setup
 

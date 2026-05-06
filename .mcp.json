@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "notion_prompt": {
+      "command": "cmd.exe",
+      "args": ["/c", "notion-prompt-mcp.cmd"]
+    }
+  }
+}

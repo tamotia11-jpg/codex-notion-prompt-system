@@ -17,6 +17,9 @@ Use this skill for the bridge in this repository. The project turns a Notion dat
 
 ## Source Map
 
+- `.codex-plugin/plugin.json`: Codex plugin manifest for installing this workflow as a plugin.
+- `.mcp.json`: plugin MCP server registration for the local `notion_prompt` launcher.
+- `skills/codex-notion-prompt-system/SKILL.md`: plugin-scoped copy of this operating skill.
 - `scripts/codex-notion-bridge.ps1`: main Windows/PowerShell bridge used by `codex-notion.cmd`.
 - `scripts/codex-notion-bridge.mjs`: Node fallback/experimental bridge.
 - `scripts/notion-webhook-server.mjs`: local webhook receiver that triggers `codex-notion.cmd -Once`.

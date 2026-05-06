@@ -1,0 +1,44 @@
+{
+  "name": "codex-notion-prompt-system",
+  "version": "0.1.0",
+  "description": "Run local Codex tasks from a private Notion prompt queue with optional routed durable output.",
+  "author": {
+    "name": "Atharv",
+    "email": "tamotia11-jpg@users.noreply.github.com",
+    "url": "https://github.com/tamotia11-jpg"
+  },
+  "homepage": "https://github.com/tamotia11-jpg/codex-notion-prompt-system#readme",
+  "repository": "https://github.com/tamotia11-jpg/codex-notion-prompt-system",
+  "license": "MIT",
+  "keywords": [
+    "codex",
+    "notion",
+    "prompt-queue",
+    "mcp",
+    "obsidian",
+    "automation"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Codex Notion Prompt System",
+    "shortDescription": "Run Codex from a Notion mobile prompt queue",
+    "longDescription": "Operate a local Notion-to-Codex bridge that reads pending Notion chat rows, runs Codex CLI locally, writes concise status and results back to Notion, exposes a narrow MCP server, and keeps durable vault output explicitly routed.",
+    "developerName": "Atharv",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/tamotia11-jpg/codex-notion-prompt-system",
+    "privacyPolicyURL": "https://github.com/tamotia11-jpg/codex-notion-prompt-system#safety-model",
+    "termsOfServiceURL": "https://github.com/tamotia11-jpg/codex-notion-prompt-system#license",
+    "defaultPrompt": [
+      "Set up the Codex Notion prompt bridge.",
+      "Run the Codex Notion doctor check.",
+      "Help me debug my Notion-to-Codex workflow."
+    ],
+    "brandColor": "#111827",
+    "screenshots": []
+  }
+}
